@@ -22,6 +22,7 @@
   .hidden { display: none; }
   .who { font-size: 14px; opacity: .8; margin: 0 0 14px; }
   footer { margin-top: 28px; font-size: 13px; opacity: .7; }
+  .or { margin: 2px 0 0; font-size: 13px; opacity: .7; }
 </style>
 </head>
 <body>
@@ -41,9 +42,11 @@
 <p>Deletion is immediate and cannot be undone.</p>
 
 <form id="signin">
-  <input id="email" type="email" placeholder="your email" autocomplete="email" required>
-  <input id="password" type="password" placeholder="password (leave empty to get a sign-in link)" autocomplete="current-password">
-  <button type="submit" id="signinBtn">Sign in</button>
+  <button type="button" id="googleBtn">Continue with Google</button>
+  <p class="or">or sign in with an email and password</p>
+  <input id="email" type="email" placeholder="your email" autocomplete="email">
+  <input id="password" type="password" placeholder="password (leave empty to email yourself a sign-in link)" autocomplete="current-password">
+  <button type="submit" id="signinBtn" class="secondary">Sign in with email</button>
   <button type="button" class="secondary" id="linkBtn">Email me a sign-in link</button>
 </form>
 
@@ -69,6 +72,12 @@ const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 
 const $ = (id) => document.getElementById(id);
 const msg = (text, kind) => { const el = $("msg"); el.textContent = text || ""; el.className = "msg" + (kind ? " " + kind : ""); };
+const explain = (error) => {
+  const m = (error && (error.message || error.msg || error.error_description)) || "unknown error";
+  if (/rate limit/i.test(m)) return m + " - Supabase's built-in email sender allows only a few messages an hour. Use Continue with Google instead, or try the email again later.";
+  if (/invalid login credentials/i.test(m)) return m + " - this account has no password set (it was created with Google), so use Continue with Google.";
+  return m;
+};
 
 async function refresh() {
   const { data } = await sb.auth.getSession();
@@ -84,21 +93,34 @@ $("signin").addEventListener("submit", async (ev) => {
   msg("");
   const email = $("email").value.trim();
   const password = $("password").value;
+  if (!email) { msg("enter your email first", "err"); return; }
   if (!password) { await sendLink(); return; }
   $("signinBtn").disabled = true;
+  msg("Signing in...");
   const { error } = await sb.auth.signInWithPassword({ email, password });
   $("signinBtn").disabled = false;
-  if (error) { msg(error.message, "err"); return; }
+  if (error) { msg(explain(error), "err"); return; }
+  msg("");
   await refresh();
+});
+
+$("googleBtn").addEventListener("click", async () => {
+  msg("");
+  $("googleBtn").disabled = true;
+  msg("Opening Google...");
+  const { error } = await sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo: location.href.split("#")[0].split("?")[0] } });
+  $("googleBtn").disabled = false;
+  if (error) msg(explain(error), "err");
 });
 
 async function sendLink() {
   const email = $("email").value.trim();
   if (!email) { msg("enter your email first", "err"); return; }
   $("linkBtn").disabled = true;
-  const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.href } });
+  msg("Sending the link...");
+  const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.href.split("#")[0].split("?")[0] } });
   $("linkBtn").disabled = false;
-  if (error) { msg(error.message, "err"); return; }
+  if (error) { msg(explain(error), "err"); return; }
   msg("Sign-in link sent to " + email + ". Open it on this device.", "ok");
 }
 
@@ -123,6 +145,12 @@ $("confirmForm").addEventListener("submit", async (ev) => {
 });
 
 sb.auth.onAuthStateChange(() => { refresh(); });
+const hashParams = new URLSearchParams((location.hash || "").replace(/^#/, ""));
+if (hashParams.get("error_description") || hashParams.get("error")) {
+  msg(hashParams.get("error_description") || hashParams.get("error"), "err");
+  history.replaceState(null, "", location.pathname);
+}
+
 await refresh();
 </script>
 </body>
