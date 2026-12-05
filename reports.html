@@ -71,7 +71,7 @@ async function load() {
   $("panel").classList.remove("hidden");
   $("count").textContent = "loading...";
   const { data: reports, error } = await sb.from("question_reports")
-    .select("id,question_id,question_text,language,reported_at,status")
+    .select("id,question_id,question_text,language,difficulty,reported_at,status")
     .eq("status", "open")
     .order("reported_at", { ascending: false })
     .limit(200);
@@ -87,7 +87,7 @@ async function load() {
   $("list").innerHTML = reports.map((r) => {
     const q = questions[r.question_id] || {};
     return `<div class="row" data-id="${esc(r.id)}">
-      <div class="meta">${esc(new Date(r.reported_at).toLocaleString())} &middot; ${esc(r.language || q.language || "?")} &middot; ${esc(q.difficulty || "?")} &middot; question ${esc(r.question_id)}</div>
+      <div class="meta">${esc(new Date(r.reported_at).toLocaleString())} &middot; ${esc(r.language || q.language || "?")} &middot; ${esc(r.difficulty || q.difficulty || "?")} &middot; question ${esc(r.question_id)}</div>
       <p class="q">${esc(r.question_text || q.question_text || "(question text not found)")}</p>
       <div class="actions">
         <button class="small" data-status="fixed">Fixed</button>
