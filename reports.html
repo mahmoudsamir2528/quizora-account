@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quizora - question reports</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 0; padding: 20px; max-width: 900px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p.sub { margin: 0 0 20px; opacity: .7; font-size: 14px; }
+  form { display: grid; gap: 10px; max-width: 360px; }
+  input, button { font: inherit; padding: 10px 12px; border-radius: 8px; border: 1px solid #8884; background: transparent; }
+  button { cursor: pointer; background: #2563eb; color: #fff; border-color: transparent; }
+  button.secondary { background: transparent; color: inherit; border-color: #8886; }
+  button.small { padding: 6px 10px; font-size: 14px; }
+  .row { border: 1px solid #8883; border-radius: 10px; padding: 12px 14px; margin: 0 0 12px; }
+  .meta { font-size: 13px; opacity: .7; margin-bottom: 8px; }
+  .q { margin: 0 0 10px; }
+  .actions { display: flex; gap: 8px; }
+  .msg { margin: 12px 0; font-size: 14px; }
+  .msg.err { color: #b91c1c; }
+  .msg.ok { color: #15803d; }
+  .hidden { display: none; }
+  .bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 0 0 16px; }
+</style>
+</head>
+<body>
+<h1>Quizora question reports</h1>
+<p class="sub">Reports players filed from the app. Mark each one resolved or ignored to clear it from this list.</p>
+
+<form id="signin">
+  <input id="email" type="email" placeholder="your email" autocomplete="email" required>
+  <input id="password" type="password" placeholder="password (leave empty to get a sign-in link)" autocomplete="current-password">
+  <button type="submit" id="signinBtn">Sign in</button>
+  <button type="button" class="secondary" id="linkBtn">Email me a sign-in link</button>
+</form>
+
+<div id="panel" class="hidden">
+  <div class="bar">
+    <strong id="count">loading...</strong>
+    <button class="secondary small" id="signout">Sign out</button>
+  </div>
+  <div id="msg" class="msg"></div>
+  <div id="list"></div>
+</div>
+
+<script type="module">
+const SUPABASE_URL = "https://lekoaknyrhicinwewhto.supabase.co";
+const SUPABASE_KEY = "sb_publishable_4roqIE6cURhS3C3iY7GRdA_QlAW5BFx";
+const { createClient } = await import("https://esm.sh/@supabase/supabase-js@2");
+const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
+
+const $ = (id) => document.getElementById(id);
+const msg = (text, kind) => { const el = $("msg"); el.textContent = text || ""; el.className = "msg" + (kind ? " " + kind : ""); };
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+async function load() {
+  const { data: session } = await sb.auth.getSession();
+  if (!session.session) { $("panel").classList.add("hidden"); $("signin").classList.remove("hidden"); return; }
+  $("signin").classList.add("hidden");
+  $("panel").classList.remove("hidden");
+  $("count").textContent = "loading...";
+  const { data: reports, error } = await sb.from("question_reports")
+    .select("id,question_id,reported_at,status")
+    .eq("status", "open")
+    .order("reported_at", { ascending: false })
+    .limit(200);
+  if (error) { $("count").textContent = "could not load"; msg(error.message + " (if this says permission denied, this account is not the reviewer)", "err"); return; }
+  const ids = [...new Set((reports || []).map((r) => r.question_id))];
+  let questions = {};
+  if (ids.length) {
+    const { data: qs } = await sb.from("questions").select("id,question_text,language,difficulty").in("id", ids);
+    for (const q of qs || []) questions[q.id] = q;
+  }
+  $("count").textContent = (reports || []).length + " open report" + ((reports || []).length === 1 ? "" : "s");
+  if (!reports || !reports.length) { $("list").innerHTML = '<p class="sub">Nothing open. Good.</p>'; return; }
+  $("list").innerHTML = reports.map((r) => {
+    const q = questions[r.question_id] || {};
+    return `<div class="row" data-id="${esc(r.id)}">
+      <div class="meta">${esc(new Date(r.reported_at).toLocaleString())} &middot; ${esc(q.language || "?")} &middot; ${esc(q.difficulty || "?")} &middot; question ${esc(r.question_id)}</div>
+      <p class="q">${esc(q.question_text || "(question text not found)")}</p>
+      <div class="actions">
+        <button class="small" data-status="resolved">Resolved</button>
+        <button class="small secondary" data-status="ignored">Ignore</button>
+      </div>
+    </div>`;
+  }).join("");
+}
+
+$("list").addEventListener("click", async (ev) => {
+  const btn = ev.target.closest("button[data-status]");
+  if (!btn) return;
+  const row = btn.closest(".row");
+  const id = row.dataset.id;
+  const status = btn.dataset.status;
+  btn.disabled = true;
+  const { error } = await sb.from("question_reports").update({ status }).eq("id", id);
+  if (error) { msg("could not update: " + error.message, "err"); btn.disabled = false; return; }
+  msg("marked " + status, "ok");
+  row.remove();
+  const left = document.querySelectorAll(".row").length;
+  $("count").textContent = left + " open report" + (left === 1 ? "" : "s");
+});
+
+$("signin").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  msg("");
+  const email = $("email").value.trim();
+  const password = $("password").value;
+  if (!password) { await sendLink(); return; }
+  $("signinBtn").disabled = true;
+  const { error } = await sb.auth.signInWithPassword({ email, password });
+  $("signinBtn").disabled = false;
+  if (error) { msg(error.message, "err"); return; }
+  await load();
+});
+
+async function sendLink() {
+  const email = $("email").value.trim();
+  if (!email) { msg("enter your email first", "err"); return; }
+  $("linkBtn").disabled = true;
+  const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.href } });
+  $("linkBtn").disabled = false;
+  if (error) { msg(error.message, "err"); return; }
+  msg("Sign-in link sent to " + email + ". Open it on this device.", "ok");
+}
+
+$("linkBtn").addEventListener("click", sendLink);
+$("signout").addEventListener("click", async () => { await sb.auth.signOut(); await load(); });
+sb.auth.onAuthStateChange((_event, session) => { if (session) load(); });
+
+await load();
+</script>
+</body>
+</html>
