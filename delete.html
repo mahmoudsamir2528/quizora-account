@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quizora - delete your account</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.55 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 0; padding: 24px; max-width: 640px; }
+  h1 { font-size: 22px; margin: 0 0 12px; }
+  h2 { font-size: 17px; margin: 24px 0 8px; }
+  p, li { margin: 0 0 10px; }
+  form { display: grid; gap: 10px; max-width: 360px; margin: 16px 0; }
+  input, button { font: inherit; padding: 10px 12px; border-radius: 8px; border: 1px solid #8884; background: transparent; }
+  button { cursor: pointer; background: #2563eb; color: #fff; border-color: transparent; }
+  button.danger { background: #b91c1c; }
+  button.secondary { background: transparent; color: inherit; border-color: #8886; }
+  button:disabled { opacity: .6; cursor: default; }
+  .msg { margin: 14px 0; font-size: 15px; }
+  .msg.err { color: #b91c1c; }
+  .msg.ok { color: #15803d; }
+  .hidden { display: none; }
+  .who { font-size: 14px; opacity: .8; margin: 0 0 14px; }
+  footer { margin-top: 28px; font-size: 13px; opacity: .7; }
+</style>
+</head>
+<body>
+<h1>Delete your Quizora account</h1>
+
+<p>This page deletes your Quizora account and everything stored on the server for it. It works for the account you are signed in with.</p>
+
+<h2>What gets deleted</h2>
+<ul>
+  <li>Your account itself, so you can no longer sign in with it.</li>
+  <li>Your weekly leaderboard entries and scores.</li>
+  <li>Your saved game progress on the server.</li>
+  <li>Any question reports you filed.</li>
+  <li>Your submission records used for rate limiting.</li>
+</ul>
+<p>Questions, categories and the daily challenge are bundled inside the app, so they are not affected. Anything stored only on your phone stays there until you uninstall the app or clear its data.</p>
+<p>Deletion is immediate and cannot be undone.</p>
+
+<form id="signin">
+  <input id="email" type="email" placeholder="your email" autocomplete="email" required>
+  <input id="password" type="password" placeholder="password (leave empty to get a sign-in link)" autocomplete="current-password">
+  <button type="submit" id="signinBtn">Sign in</button>
+  <button type="button" class="secondary" id="linkBtn">Email me a sign-in link</button>
+</form>
+
+<div id="panel" class="hidden">
+  <p class="who">Signed in as <strong id="who"></strong></p>
+  <p>Type <strong>DELETE</strong> below to confirm. This removes the account above and all of the data listed.</p>
+  <form id="confirmForm">
+    <input id="confirmText" placeholder="DELETE" autocomplete="off" required>
+    <button type="submit" class="danger" id="deleteBtn">Delete my account</button>
+    <button type="button" class="secondary" id="signout">Cancel and sign out</button>
+  </form>
+</div>
+
+<div id="msg" class="msg"></div>
+
+<footer>Quizora. If this page does not work for you, reply to any Quizora support email and ask for account deletion.</footer>
+
+<script type="module">
+const SUPABASE_URL = "https://lekoaknyrhicinwewhto.supabase.co";
+const SUPABASE_KEY = "sb_publishable_4roqIE6cURhS3C3iY7GRdA_QlAW5BFx";
+const { createClient } = await import("https://esm.sh/@supabase/supabase-js@2");
+const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
+
+const $ = (id) => document.getElementById(id);
+const msg = (text, kind) => { const el = $("msg"); el.textContent = text || ""; el.className = "msg" + (kind ? " " + kind : ""); };
+
+async function refresh() {
+  const { data } = await sb.auth.getSession();
+  const session = data.session;
+  if (!session) { $("panel").classList.add("hidden"); $("signin").classList.remove("hidden"); return; }
+  $("signin").classList.add("hidden");
+  $("panel").classList.remove("hidden");
+  $("who").textContent = session.user.email || "a guest account on this device";
+}
+
+$("signin").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  msg("");
+  const email = $("email").value.trim();
+  const password = $("password").value;
+  if (!password) { await sendLink(); return; }
+  $("signinBtn").disabled = true;
+  const { error } = await sb.auth.signInWithPassword({ email, password });
+  $("signinBtn").disabled = false;
+  if (error) { msg(error.message, "err"); return; }
+  await refresh();
+});
+
+async function sendLink() {
+  const email = $("email").value.trim();
+  if (!email) { msg("enter your email first", "err"); return; }
+  $("linkBtn").disabled = true;
+  const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.href } });
+  $("linkBtn").disabled = false;
+  if (error) { msg(error.message, "err"); return; }
+  msg("Sign-in link sent to " + email + ". Open it on this device.", "ok");
+}
+
+$("linkBtn").addEventListener("click", sendLink);
+$("signout").addEventListener("click", async () => { await sb.auth.signOut(); msg(""); await refresh(); });
+
+$("confirmForm").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  if ($("confirmText").value.trim().toUpperCase() !== "DELETE") { msg('type DELETE to confirm', "err"); return; }
+  $("deleteBtn").disabled = true;
+  msg("deleting...");
+  const { data, error } = await sb.functions.invoke("delete-account", { method: "POST" });
+  if (error || (data && data.error)) {
+    $("deleteBtn").disabled = false;
+    msg("could not delete: " + ((data && data.error) || (error && error.message) || "unknown error"), "err");
+    return;
+  }
+  await sb.auth.signOut();
+  $("panel").classList.add("hidden");
+  $("signin").classList.add("hidden");
+  msg("Your account and all of its server data are deleted.", "ok");
+});
+
+sb.auth.onAuthStateChange(() => { refresh(); });
+await refresh();
+</script>
+</body>
+</html>
