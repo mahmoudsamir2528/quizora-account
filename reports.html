@@ -27,7 +27,7 @@
 </head>
 <body>
 <h1>Quizora question reports</h1>
-<p class="sub">Reports players filed from the app. Mark each one resolved or ignored to clear it from this list.</p>
+<p class="sub">Reports players filed from the app. Mark each one fixed or dismissed to clear it from this list.</p>
 
 <form id="signin">
   <input id="email" type="email" placeholder="your email" autocomplete="email" required>
@@ -81,8 +81,8 @@ async function load() {
       <div class="meta">${esc(new Date(r.reported_at).toLocaleString())} &middot; ${esc(q.language || "?")} &middot; ${esc(q.difficulty || "?")} &middot; question ${esc(r.question_id)}</div>
       <p class="q">${esc(q.question_text || "(question text not found)")}</p>
       <div class="actions">
-        <button class="small" data-status="resolved">Resolved</button>
-        <button class="small secondary" data-status="ignored">Ignore</button>
+        <button class="small" data-status="fixed">Fixed</button>
+        <button class="small secondary" data-status="dismissed">Dismiss</button>
       </div>
     </div>`;
   }).join("");
